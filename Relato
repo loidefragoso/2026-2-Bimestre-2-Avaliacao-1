@@ -1,0 +1,213 @@
+# Engenharia de prompts e expressões regulares em Python
+
+**Disciplina:** Sistemas Operacionais  
+**Professor:** L. A. Minora  
+**Estudante:** Loíde Barros Fragoso
+
+## Introdução
+
+Nesta atividade, trabalhei com expressões regulares em Python para encontrar códigos de chamados em um texto. Utilizei o ChatGPT como apoio para criar uma primeira proposta, identificar uma falha e revisar a solução.
+
+O trabalho foi realizado individualmente.
+
+## 1. Requisitos
+
+O código deve começar com `CH-` e ter exatamente quatro algarismos de `0` a `9`.
+
+Não pode haver letras ou algarismos imediatamente antes ou depois dele. Considerei que letras acentuadas também devem impedir a correspondência. Espaços, pontuação e sublinhado podem separar os códigos.
+
+Exemplos:
+
+| Entrada | Deve aceitar? |
+|---|---|
+| `CH-2048` | Sim |
+| `(CH-0007)` | Sim |
+| `CH-9999` | Sim |
+| `XCH-2048` | Não |
+| `CH-20480` | Não |
+| `CH-20A8` | Não |
+| `éCH-2048` | Não |
+
+## 2. Primeira proposta
+
+O pedido inicial pode ser resumido assim:
+
+> Crie uma regex em Python para encontrar códigos com CH- e exatamente quatro algarismos ASCII. Não aceite letras ou algarismos imediatamente antes ou depois. Explique o padrão e use re.VERBOSE.
+
+A primeira hipótese, também presente no exemplo do enunciado, foi:
+
+```python
+import re
+
+padrao_inicial = re.compile(r"""
+    (?<![A-Za-z0-9])
+    CH-
+    [0-9]{4}
+    (?![A-Za-z0-9])
+""", re.VERBOSE)
+```
+
+Ela funciona nos exemplos básicos, mas apresenta um problema com letras acentuadas.
+
+## 3. Falha encontrada e correção
+
+Para a entrada:
+
+```text
+éCH-2048
+```
+
+A primeira regex retorna:
+
+```text
+['CH-2048']
+```
+
+O esperado era uma lista vazia, porque existe uma letra imediatamente antes do código.
+
+Isso acontece porque `[A-Za-z0-9]` não inclui letras como `é` e `ç`.
+
+O pedido de correção foi organizado assim:
+
+> A regex aceita CH-2048 dentro de "éCH-2048", mas deveria rejeitar. Corrija os limites para considerar letras e algarismos Unicode. Mantenha os quatro algarismos do código restritos a ASCII e permita sublinhado como separador.
+
+A versão corrigida ficou:
+
+```python
+padrao = re.compile(r"""
+    (?<![^\W_])  # Não pode haver letra ou algarismo antes
+    CH-          # Prefixo obrigatório
+    [0-9]{4}     # Quatro algarismos de 0 a 9
+    (?![^\W_])   # Não pode haver letra ou algarismo depois
+""", re.VERBOSE)
+```
+
+O lookbehind negativo `(?<!...)` verifica o caractere anterior. O lookahead negativo `(?!...)` verifica o seguinte. Eles não incluem esses caracteres no resultado.
+
+A classe `[^\W_]` considera os caracteres alfanuméricos Unicode, deixando o sublinhado permitido como separador.
+
+O `re.VERBOSE` permite colocar espaços e comentários para facilitar a leitura.
+
+## 4. Código e testes
+
+O código abaixo deve ser salvo em `testar_regex.py`. Ele mostra a falha inicial e verifica a versão corrigida:
+
+```python
+import re
+
+padrao_inicial = re.compile(
+    r"(?<![A-Za-z0-9])CH-[0-9]{4}(?![A-Za-z0-9])"
+)
+
+padrao = re.compile(r"""
+    (?<![^\W_])  # Sem letra ou algarismo antes
+    CH-          # Prefixo obrigatório
+    [0-9]{4}     # Quatro algarismos ASCII
+    (?![^\W_])   # Sem letra ou algarismo depois
+""", re.VERBOSE)
+
+print("Falha da primeira proposta:")
+print(padrao_inicial.findall("éCH-2048"))
+print("Esperado: []")
+
+casos = [
+    ("Chamado CH-2048 aberto", ["CH-2048"]),
+    ("(CH-0007)", ["CH-0007"]),
+    ("CH-9999", ["CH-9999"]),
+    ("XCH-2048", []),
+    ("CH-20480", []),
+    ("CH-20A8", []),
+    ("", []),
+    ("CH-2048 no começo", ["CH-2048"]),
+    ("No fim CH-0007", ["CH-0007"]),
+    ("CH-2048, CH-0007.", ["CH-2048", "CH-0007"]),
+    ("CH-2048 CH-2048", ["CH-2048", "CH-2048"]),
+    ("éCH-2048", []),
+    ("CH-2048ç", []),
+    ("1CH-2048", []),
+    ("CH-2048A", []),
+    ("CH-123", []),
+    ("ch-2048", []),
+    ("CH-２０４８", []),
+    ("CH-٢٠٤٨", []),
+    ("_CH-2048_", ["CH-2048"]),
+    ("CH-2048\nCH-0007", ["CH-2048", "CH-0007"]),
+    ("中CH-2048", []),
+    ("CH-2048²", []),
+    ("CH-2048-CH-0007", ["CH-2048", "CH-0007"]),
+]
+
+for texto, esperado in casos:
+    obtido = padrao.findall(texto)
+
+    assert obtido == esperado, (
+        f"Entrada: {texto!r}; "
+        f"obtido: {obtido}; esperado: {esperado}"
+    )
+
+print(f"Versão final: {len(casos)} testes passaram.")
+
+# Extensão: aceitar os prefixos CH e INC.
+padrao_estendido = re.compile(
+    r"(?<![^\W_])(?:CH|INC)-[0-9]{4}(?![^\W_])"
+)
+
+casos_extras = [
+    ("CH-2048 e INC-0007", ["CH-2048", "INC-0007"]),
+    ("XINC-0007 INC-00070 éINC-0007", []),
+]
+
+for texto, esperado in casos_extras:
+    obtido = padrao_estendido.findall(texto)
+
+    assert obtido == esperado, (
+        f"Entrada: {texto!r}; "
+        f"obtido: {obtido}; esperado: {esperado}"
+    )
+
+print(f"Extensão: {len(casos_extras)} testes passaram.")
+```
+
+Para executar no PowerShell:
+
+```powershell
+python testar_regex.py
+```
+
+Se necessário, utilizar:
+
+```powershell
+py testar_regex.py
+```
+
+Não é preciso instalar bibliotecas adicionais.
+
+Os 24 casos da versão final e os dois da extensão foram verificados pelo ChatGPT em um ambiente Python e passaram. O código acima permite reproduzir essa verificação.
+
+## 5. Extensão escolhida
+
+Escolhi acrescentar o prefixo `INC`, além de `CH`.
+
+O trecho `(?:CH|INC)` permite as duas opções. O grupo não capturante `(?:...)` mantém o retorno dos códigos completos no `findall`.
+
+Os dois testes extras verificam a aceitação dos prefixos e a rejeição de correspondências parciais.
+
+## 6. Limites e cuidados
+
+A regex verifica o formato, mas não confirma se o chamado realmente existe.
+
+O padrão não tem repetições aninhadas, o que evita uma fonte comum de backtracking excessivo. Mesmo assim, não foi feita uma medição de desempenho.
+
+Acentos representados como caracteres separados, chamados de marcas combinantes, precisariam de uma definição adicional e de novos testes.
+
+Para verificar apenas um código isolado, também seria possível usar operações de string. Para formatos estruturados, como JSON ou HTML aninhado, o mais adequado é utilizar um parser.
+
+Todos os dados dos exemplos são fictícios.
+
+## 7. Uso de IA e conclusão
+
+Utilizei o ChatGPT como apoio para organizar os requisitos, revisar a regex, preparar os testes e escrever o relato. Os prompts apresentados são resumos dos pedidos, não transcrições literais.
+
+A execução dos testes mencionada neste relato foi realizada pela ferramenta. O trabalho foi individual, sem revisão de outra dupla.
+
+A principal conclusão foi que uma regex funcionar nos primeiros exemplos não significa que esteja correta em todos os casos. O teste com letras acentuadas mostrou uma falha e ajudou a melhorar a solução.
